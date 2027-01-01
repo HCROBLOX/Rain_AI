@@ -1,0 +1,66 @@
+name: Build Rain AI
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Tạo dự án Android
+        run: |
+          mkdir www && cp index.html www/
+          npm init -y
+          npm install @capacitor/core@9 @capacitor/android@9
+          npm install -D @capacitor/cli@9
+          echo '{"appId":"com.rainai.app","appName":"Rain AI","webDir":"www"}' > capacitor.config.json
+          npx cap add android
+      - name: Gắn logo
+        run: |
+          command -v convert || (sudo apt-get update && sudo apt-get install -y imagemagick)
+          res=android/app/src/main/res
+          rm -rf $res/mipmap-anydpi-v26
+          for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            for n in ic_launcher ic_launcher_round; do
+              convert icon.png -resize ${d#*:}x${d#*:} $res/mipmap-${d%:*}/$n.png
+            done
+          done
+      - run: ./gradlew assembleDebug
+        working-directory: android
+      - uses: actions/upload-artifact@v5
+        with:
+          name: rain-ai-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  web:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tạo bản web
+        run: |
+          mkdir site && cp index.html site/ && cp icon.png site/icon-512.png
+          echo '{"name":"Rain AI","short_name":"Rain AI","start_url":"./","display":"standalone","background_color":"#f4f9fd","theme_color":"#0b3a75","icons":[{"src":"icon-512.png","sizes":"512x512","type":"image/png"}]}' > site/manifest.json
+          echo "self.addEventListener('fetch',()=>{})" > site/sw.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
